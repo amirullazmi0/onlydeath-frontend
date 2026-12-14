@@ -2,7 +2,7 @@
 import RemoteImage from '@/components/custom/remote-image';
 import Link from 'next/link';
 import dayjs from 'dayjs';
-import { Check, ChevronLeft, ExternalLink, FileText, PackageCheck, Truck, X } from 'lucide-react';
+import { BadgeCheck, Check, ChevronLeft, ExternalLink, FileText, PackageCheck, Truck, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input, LabelInput } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import AdminPageHeader from '@/components/admin/admin.page-header';
 import OrderStatusBadge from '@/components/admin/order-status-badge';
 import { LineTotal } from '@/components/shop/price';
+import OrderChat from '@/components/shop/order-chat';
 import { countryName } from '@/lib/countries';
 import { formatPrice } from '@/lib/utils';
 import useDetailAdminOrder, { type OrderAction } from './hooks/use-detail.admin.orders';
@@ -49,9 +50,27 @@ const DIALOG_COPY: Record<OrderAction, { title: string; description: string; con
     reject: {
         title: 'Reject order?',
         description:
-            'Stock is restored and the buyer is emailed. Refund the payment manually from the payment gateway dashboard.',
+            'Stock is restored and the buyer is emailed. Refund the payment manually (gateway dashboard, or a transfer back for manual payments).',
         confirm: 'Reject Order',
     },
+    'approve-payment': {
+        title: 'Approve transfer?',
+        description:
+            'Only approve once the money shows in the store account with the exact amount. The order becomes Paid and the buyer gets the invoice.',
+        confirm: 'Approve Payment',
+    },
+    'decline-payment': {
+        title: 'Decline receipt?',
+        description: 'The buyer is emailed the reason and gets a new window to upload another receipt.',
+        confirm: 'Decline Receipt',
+    },
+};
+
+const PROOF_STATUS: Record<string, string> = {
+    awaiting_transfer: 'Waiting for receipt',
+    proof_submitted: 'Receipt waiting for review',
+    proof_declined: 'Receipt declined, waiting for a new one',
+    approved: 'Approved',
 };
 
 export default function AdminOrderDetailView({ id }: Readonly<{ id: string }>) {
@@ -68,18 +87,33 @@ export default function AdminOrderDetailView({ id }: Readonly<{ id: string }>) {
         uploadingDocument,
         submit,
         submitting,
+        manualShipping,
+        shipReady,
+        declineReason,
+        setDeclineReason,
+        paymentReference,
+        setPaymentReference,
+        messages,
+        messagesLoading,
+        sendMessage,
+        sendingMessage,
     } = useDetailAdminOrder(id);
 
     if (isLoading || !order) return <Skeleton className="h-96 rounded-none" />;
 
     const isIntl = order.shippingType === 'INTERNATIONAL';
     const copy = action ? DIALOG_COPY[action] : null;
+    const payment = order.payment;
+    const manualPayment = payment?.gateway === 'manual';
+    const awaitingTransfer = manualPayment && order.status === 'PENDING_PAYMENT';
     const canSubmit =
         action === 'reject'
             ? rejectReason.trim().length >= 5
-            : action === 'ship' && isIntl
-              ? !!shipForm.courier_name?.trim() && !!shipForm.tracking_number?.trim()
-              : true;
+            : action === 'decline-payment'
+              ? declineReason.trim().length >= 5
+              : action === 'ship' && manualShipping
+                ? !!shipForm.courier_name?.trim() && !!shipForm.tracking_number?.trim()
+                : true;
 
     return (
         <div>
@@ -91,13 +125,23 @@ export default function AdminOrderDetailView({ id }: Readonly<{ id: string }>) {
                 description={`Placed ${dayjs(order.createdAt).format('DD MMM YYYY, HH:mm')}`}
                 action={
                     <div className="flex flex-wrap gap-2">
+                        {awaitingTransfer && (
+                            <Button variant="primary" onClick={() => setAction('approve-payment')} className="rounded-none text-xs font-bold uppercase">
+                                <BadgeCheck /> Approve Payment
+                            </Button>
+                        )}
+                        {awaitingTransfer && payment?.transactionStatus === 'proof_submitted' && (
+                            <Button variant="outline" onClick={() => setAction('decline-payment')} className="rounded-none text-xs font-bold uppercase border-black">
+                                <X /> Decline Receipt
+                            </Button>
+                        )}
                         {order.status === 'PAID' && (
                             <Button variant="primary" onClick={() => setAction('confirm')} className="rounded-none text-xs font-bold uppercase">
                                 <Check /> Confirm
                             </Button>
                         )}
                         {order.status === 'CONFIRMED' && (
-                            <Button variant="primary" onClick={() => setAction('ship')} className="rounded-none text-xs font-bold uppercase">
+                            <Button variant="primary" onClick={() => setAction('ship')} disabled={!shipReady} className="rounded-none text-xs font-bold uppercase">
                                 <Truck /> Ship
                             </Button>
                         )}
@@ -169,6 +213,17 @@ export default function AdminOrderDetailView({ id }: Readonly<{ id: string }>) {
                         </div>
                     </Section>
 
+                    <Section title="Messages">
+                        <OrderChat
+                            messages={messages}
+                            viewer="ADMIN"
+                            onSend={sendMessage}
+                            sending={sendingMessage}
+                            loading={messagesLoading}
+                            emptyText="No messages yet. Messages you send here are emailed to the buyer."
+                        />
+                    </Section>
+
                     <Section title="History">
                         <ol className="border-l border-black/20 pl-5 space-y-4">
                             {[...(order.logs ?? [])].reverse().map((log) => (
@@ -193,10 +248,58 @@ export default function AdminOrderDetailView({ id }: Readonly<{ id: string }>) {
                         <OrderStatusBadge status={order.status} />
                         {order.rejectReason && <p className="mt-3 text-sm">Reason: {order.rejectReason}</p>}
                         <div className="mt-3">
-                            <Row label="Payment">{order.payment?.paymentType ?? '—'}</Row>
+                            <Row label="Payment">{manualPayment ? 'Manual transfer' : (payment?.paymentType ?? '—')}</Row>
                             <Row label="Paid at">{order.paidAt ? dayjs(order.paidAt).format('DD MMM, HH:mm') : '—'}</Row>
+                            {manualPayment && payment?.transactionId && <Row label="Reference">{payment.transactionId}</Row>}
                         </div>
                     </Section>
+
+                    {manualPayment && (
+                        <Section title="Transfer">
+                            <p className="text-sm font-semibold">
+                                {PROOF_STATUS[payment?.transactionStatus ?? ''] ?? payment?.transactionStatus}
+                            </p>
+                            {awaitingTransfer && order.paymentDueAt && (
+                                <p className="text-xs text-muted-foreground">
+                                    Expires {dayjs(order.paymentDueAt).format('DD MMM YYYY, HH:mm')} unless a receipt is waiting for review
+                                </p>
+                            )}
+                            <div className="mt-3">
+                                {payment?.instructions?.accounts.map((a) => (
+                                    <Row key={`${a.provider}-${a.number}`} label={`${a.provider} ${a.number}`}>
+                                        {formatPrice(a.amount, a.currency)}
+                                    </Row>
+                                ))}
+                            </div>
+                            {payment?.proofUrl ? (
+                                <div className="mt-3 space-y-2">
+                                    <a href={payment.proofUrl} target="_blank" rel="noreferrer" className="block">
+                                        {/\.pdf(\?|$)/i.test(payment.proofUrl) ? (
+                                            <span className="inline-flex items-center gap-1 text-xs font-bold uppercase underline">
+                                                <FileText className="size-3" /> Open receipt (PDF)
+                                            </span>
+                                        ) : (
+                                            // eslint-disable-next-line @next/next/no-img-element
+                                            <img src={payment.proofUrl} alt="Transfer receipt" className="max-h-72 w-full object-contain border border-black/10 bg-neutral-50" />
+                                        )}
+                                    </a>
+                                    {payment.proofSubmittedAt && (
+                                        <p className="text-xs text-muted-foreground">
+                                            Sent {dayjs(payment.proofSubmittedAt).format('DD MMM YYYY, HH:mm')}
+                                        </p>
+                                    )}
+                                    {payment.proofNote && <p className="text-sm">Buyer note: {payment.proofNote}</p>}
+                                </div>
+                            ) : (
+                                <p className="mt-3 text-xs text-muted-foreground">
+                                    No receipt uploaded. The buyer may send it by chat, WhatsApp or email.
+                                </p>
+                            )}
+                            {payment?.reviewNote && (
+                                <p className="mt-2 text-xs">Last decline: {payment.reviewNote}</p>
+                            )}
+                        </Section>
+                    )}
 
                     <Section title="Customer">
                         <p className="text-sm font-semibold">{order.customerName}</p>
@@ -204,7 +307,9 @@ export default function AdminOrderDetailView({ id }: Readonly<{ id: string }>) {
                         <p className="text-sm">{order.customerPhone}</p>
                     </Section>
 
-                    <Section title={isIntl ? 'Shipping · International (Manual)' : 'Shipping · Domestic (Biteship)'}>
+                    <Section
+                        title={`Shipping · ${isIntl ? 'International' : 'Domestic'} (${manualShipping ? 'Manual' : 'Biteship'})`}
+                    >
                         <p className="text-sm">
                             {[
                                 order.address,
@@ -255,8 +360,8 @@ export default function AdminOrderDetailView({ id }: Readonly<{ id: string }>) {
                         <DialogTitle>{copy?.title}</DialogTitle>
                         <DialogDescription>
                             {action === 'ship'
-                                ? isIntl
-                                    ? 'Manual shipment: enter the courier, tracking number and shipping document. The buyer will be emailed.'
+                                ? manualShipping
+                                    ? `Manual shipment: send it with ${order.courierName} (or another courier), then enter the courier and tracking number. The buyer will be emailed.`
                                     : `A Biteship pickup will be booked with ${order.courierName}.`
                                 : copy?.description}
                         </DialogDescription>
@@ -269,14 +374,40 @@ export default function AdminOrderDetailView({ id }: Readonly<{ id: string }>) {
                         </div>
                     )}
 
-                    {action === 'ship' && isIntl && (
+                    {action === 'approve-payment' && (
+                        <div className="space-y-1.5">
+                            <LabelInput>Transfer reference (optional)</LabelInput>
+                            <Input
+                                value={paymentReference}
+                                onChange={(e) => setPaymentReference(e.target.value)}
+                                placeholder="Bank mutation note, sender name..."
+                                maxLength={255}
+                                className="rounded-none"
+                            />
+                        </div>
+                    )}
+
+                    {action === 'decline-payment' && (
+                        <div className="space-y-1.5">
+                            <LabelInput required>Reason (sent to buyer)</LabelInput>
+                            <Textarea
+                                value={declineReason}
+                                onChange={(e) => setDeclineReason(e.target.value)}
+                                maxLength={500}
+                                placeholder="Amount does not match, transfer not found..."
+                                className="rounded-none"
+                            />
+                        </div>
+                    )}
+
+                    {action === 'ship' && manualShipping && (
                         <div className="space-y-3">
                             <div className="space-y-1.5">
                                 <LabelInput required>Courier</LabelInput>
                                 <Input
                                     value={shipForm.courier_name}
                                     onChange={(e) => setShipForm({ ...shipForm, courier_name: e.target.value })}
-                                    placeholder="DHL, EMS, FedEx..."
+                                    placeholder={isIntl ? 'DHL, EMS, FedEx...' : 'JNE, J&T, SiCepat...'}
                                     className="rounded-none"
                                 />
                             </div>
@@ -311,7 +442,7 @@ export default function AdminOrderDetailView({ id }: Readonly<{ id: string }>) {
                                         ? 'Uploading...'
                                         : shipForm.shipping_document_url
                                           ? 'Document attached.'
-                                          : 'AWB or customs paperwork. PDF, JPG or PNG, up to 5 MB.'}
+                                          : 'Receipt, AWB or customs paperwork. PDF, JPG or PNG, up to 5 MB.'}
                                 </p>
                             </div>
                         </div>

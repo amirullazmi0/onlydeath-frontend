@@ -110,7 +110,19 @@ export default function AdminOrdersView() {
                                 </TableCell>
                                 <TableCell className="tabular-nums">{formatPrice(o.total, o.currency)}</TableCell>
                                 <TableCell>
-                                    <OrderStatusBadge status={o.status} />
+                                    <div className="flex flex-wrap items-center gap-1">
+                                        <OrderStatusBadge status={o.status} />
+                                        {o.status === 'PENDING_PAYMENT' && o.payment?.transactionStatus === 'proof_submitted' && (
+                                            <span className="bg-black text-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider whitespace-nowrap">
+                                                Review receipt
+                                            </span>
+                                        )}
+                                        {!!o._count?.messages && (
+                                            <span className="border border-black px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider whitespace-nowrap">
+                                                {o._count.messages} new msg
+                                            </span>
+                                        )}
+                                    </div>
                                 </TableCell>
                             </TableRow>
                         ))}
