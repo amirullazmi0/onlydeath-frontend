@@ -11,6 +11,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import type { GlobalApiResponse } from '@/types/api/responses';
 import type { ChangePasswordRequest } from '@/types/auth';
 import ShippingOriginForm from './components/shipping-origin-form';
+import StoreContactForm from './components/store-contact-form';
 
 const schema = yup.object().shape({
     current_password: yup.string().required('Current password is required'),
@@ -47,6 +48,8 @@ export default function AdminSettingsView() {
                 <p className="mt-3 text-sm font-semibold">{user?.name}</p>
                 <p className="text-sm text-muted-foreground">{user?.email}</p>
             </section>
+
+            <StoreContactForm />
 
             <ShippingOriginForm />
 
