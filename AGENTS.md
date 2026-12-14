@@ -7,3 +7,10 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:codex-review -->
+## Saat dipanggil sebagai reviewer
+
+Bila dipanggil lewat `codex exec --sandbox read-only` untuk review rencana atau diff: hanya baca dan laporkan temuan
+(severity kritis/penting/minor, `file:baris`, skenario gagal). Jangan ubah file apa pun, jangan baca atau mengutip `.env`, key, atau secret.
+<!-- END:codex-review -->
