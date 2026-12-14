@@ -33,9 +33,13 @@ export default function AdminFinanceView() {
         <div className="space-y-6">
             <AdminPageHeader
                 title="Finance & Payout"
-                description={`Payments settle into your ${f?.gateway_name ?? 'payment gateway'} balance. Withdrawals are made from its dashboard.`}
+                description={
+                    f?.payment_mode === 'manual'
+                        ? 'Payments are manual transfers straight into the store accounts, verified per order.'
+                        : `Payments settle into your ${f?.gateway_name ?? 'payment gateway'} balance. Withdrawals are made from its dashboard.`
+                }
                 action={
-                    f && (
+                    f?.gateway_dashboard_url && (
                         <Button asChild variant="primary" className="rounded-none text-xs font-bold uppercase tracking-wider">
                             <a href={f.gateway_dashboard_url} target="_blank" rel="noreferrer">
                                 Open {f.gateway_name} Dashboard <ExternalLink />
@@ -94,13 +98,26 @@ export default function AdminFinanceView() {
                         </section>
 
                         <section className="bg-black text-white p-5">
-                            <p className="text-xs font-bold uppercase tracking-widest">How to withdraw</p>
-                            <ol className="mt-4 space-y-2 text-sm text-neutral-300 list-decimal list-inside">
-                                <li>Open the {f.gateway_name} dashboard and sign in.</li>
-                                <li>Check your available balance (settled payments minus {f.gateway_name} fees).</li>
-                                <li>Withdraw to the bank account registered with {f.gateway_name}.</li>
-                                <li>Refund rejected orders to the buyer from the dashboard or by bank transfer.</li>
-                            </ol>
+                            {f.payment_mode === 'manual' || !f.gateway_name ? (
+                                <>
+                                    <p className="text-xs font-bold uppercase tracking-widest">Manual transfers</p>
+                                    <ol className="mt-4 space-y-2 text-sm text-neutral-300 list-decimal list-inside">
+                                        <li>Money goes straight into the store accounts; there is nothing to withdraw.</li>
+                                        <li>Approve a payment only after the exact amount shows in the account mutation.</li>
+                                        <li>Refund rejected orders to the buyer by bank transfer.</li>
+                                    </ol>
+                                </>
+                            ) : (
+                                <>
+                                    <p className="text-xs font-bold uppercase tracking-widest">How to withdraw</p>
+                                    <ol className="mt-4 space-y-2 text-sm text-neutral-300 list-decimal list-inside">
+                                        <li>Open the {f.gateway_name} dashboard and sign in.</li>
+                                        <li>Check your available balance (settled payments minus {f.gateway_name} fees).</li>
+                                        <li>Withdraw to the bank account registered with {f.gateway_name}.</li>
+                                        <li>Refund rejected orders to the buyer from the dashboard or by bank transfer.</li>
+                                    </ol>
+                                </>
+                            )}
                             <p className="mt-4 text-xs text-neutral-500">
                                 Pending payments: {formatPrice(f.pending_payment_total)} ({f.pending_payment_count} orders) are not
                                 counted until paid.
