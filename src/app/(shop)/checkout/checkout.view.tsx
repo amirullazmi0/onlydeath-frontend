@@ -97,6 +97,7 @@ export default function CheckoutView() {
         selectedRate,
         onSubmit,
         submitting,
+        manualPayment,
     } = useCheckout();
     const {
         register,
@@ -156,7 +157,7 @@ export default function CheckoutView() {
                                                 : 'text-muted-foreground',
                                         )}
                                     >
-                                        {d.desc}
+                                        {manualPayment ? d.desc.replace(/ by .*/, '') : d.desc}
                                     </p>
                                 </button>
                             ))}
@@ -540,7 +541,14 @@ export default function CheckoutView() {
                             production is complete.
                         </p>
                     )}
-                    {currency === 'USD' && (
+                    {manualPayment && (
+                        <p className="mt-4 text-xs text-muted-foreground">
+                            Payment is by bank transfer for now. After placing the order you will see
+                            the account details on the order page, where you upload your transfer
+                            receipt. We verify it and confirm your order by email.
+                        </p>
+                    )}
+                    {currency === 'USD' && !manualPayment && (
                         <p className="mt-4 text-xs text-muted-foreground">
                             Pay by card (Visa or Mastercard) on the payment page. It is processed in IDR at
                             today&apos;s exchange rate, so the payment page shows the IDR amount.
@@ -555,7 +563,7 @@ export default function CheckoutView() {
                         disabled={submitting || !destination || usdUnavailable.length > 0}
                         className="mt-6 h-12 rounded-none text-xs font-bold tracking-widest uppercase"
                     >
-                        {submitting ? <Spinner /> : 'Pay Now'}
+                        {submitting ? <Spinner /> : manualPayment ? 'Place Order' : 'Pay Now'}
                     </Button>
                 </aside>
             </div>
