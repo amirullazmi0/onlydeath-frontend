@@ -1,4 +1,5 @@
 'use client';
+import { useEffect } from 'react';
 import Link from 'next/link';
 import RemoteImage from '@/components/custom/remote-image';
 import dayjs from 'dayjs';
@@ -17,7 +18,10 @@ import {
 import { cn, formatPrice } from '@/lib/utils';
 import type { OrderStatus } from '@/types/order';
 import { LineTotal } from '@/components/shop/price';
+import OrderChat from '@/components/shop/order-chat';
+import ContactLinks from '@/components/shop/contact-links';
 import useTrack from './hooks/use-track';
+import ManualPaymentPanel from './components/manual-payment-panel';
 
 const PROGRESS: OrderStatus[] = ['PENDING_PAYMENT', 'PAID', 'CONFIRMED', 'SHIPPED', 'DELIVERED'];
 const PROGRESS_LABEL = ['Placed', 'Paid', 'Confirmed', 'Shipped', 'Delivered'];
@@ -33,11 +37,25 @@ export default function TrackView() {
         setCancelOpen,
         cancelOrder,
         cancelling,
+        submitProof,
+        submittingProof,
+        messages,
+        messagesLoading,
+        sendMessage,
+        sendingMessage,
     } = useTrack();
     const {
         register,
         formState: { errors },
     } = form;
+
+    // Email links to a new message point at #chat; the section only exists once the order loads
+    const loadedOrderNo = order?.order_no;
+    useEffect(() => {
+        if (loadedOrderNo && window.location.hash === '#chat') {
+            document.getElementById('chat')?.scrollIntoView({ behavior: 'smooth' });
+        }
+    }, [loadedOrderNo]);
 
     const step = order ? PROGRESS.indexOf(order.status) : -1;
     const failed = order && step === -1;
@@ -126,6 +144,15 @@ export default function TrackView() {
                         </div>
                     </div>
 
+                    {order.manual_payment && (order.status === 'PENDING_PAYMENT' || order.manual_payment.proof_url) && (
+                        <ManualPaymentPanel
+                            payment={order.manual_payment}
+                            status={order.status}
+                            onSubmit={submitProof}
+                            submitting={submittingProof}
+                        />
+                    )}
+
                     {/* Progress */}
                     {failed ? (
                         <div className="border border-black p-4 text-sm">
@@ -201,7 +228,7 @@ export default function TrackView() {
                                     <span>Total</span>
                                     <span>{formatPrice(order.total, order.currency)}</span>
                                 </div>
-                                {order.currency === 'USD' && (
+                                {order.currency === 'USD' && !order.manual_payment && (
                                     <p className="text-xs text-muted-foreground">
                                         Charged as {formatPrice(order.charge_total, 'IDR')}.
                                     </p>
@@ -268,6 +295,29 @@ export default function TrackView() {
                         </section>
                     </div>
 
+                    {/* Chat */}
+                    <section id="chat" className="scroll-mt-24">
+                        <div className="flex flex-wrap items-end justify-between gap-3">
+                            <div>
+                                <p className="text-xs font-bold uppercase tracking-widest">Messages</p>
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                    Questions about this order? Chat with us here, or reach us directly.
+                                </p>
+                            </div>
+                            <ContactLinks contact={order.contact} orderNo={order.order_no} />
+                        </div>
+                        <div className="mt-4">
+                            <OrderChat
+                                messages={messages}
+                                viewer="BUYER"
+                                onSend={sendMessage}
+                                sending={sendingMessage}
+                                loading={messagesLoading}
+                                emptyText="No messages yet. Send us a message and we will reply here and by email."
+                            />
+                        </div>
+                    </section>
+
                     {/* Order history */}
                     <section>
                         <p className="text-xs font-bold uppercase tracking-widest">Order History</p>
@@ -296,8 +346,9 @@ export default function TrackView() {
                     <DialogHeader>
                         <DialogTitle>Cancel this order?</DialogTitle>
                         <DialogDescription>
-                            Any payment code for this order stops working. Your items go back to your
-                            cart, so you can check out again with another payment method.
+                            {order?.manual_payment
+                                ? 'Your items go back to your cart. If you already transferred, message us instead so we can verify it.'
+                                : 'Any payment code for this order stops working. Your items go back to your cart, so you can check out again with another payment method.'}
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter>

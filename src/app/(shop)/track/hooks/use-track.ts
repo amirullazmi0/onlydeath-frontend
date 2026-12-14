@@ -8,7 +8,7 @@ import useMutationApiRequest from '@/hooks/react-query/useMutationApiRequest';
 import useQueryApiRequest from '@/hooks/react-query/useQueryApiRequest';
 import { useCartStore } from '@/stores/cart.store';
 import type { GlobalApiResponse } from '@/types/api/responses';
-import type { CancelOrderRequest, CancelOrderResponse, TrackOrderResponse } from '@/types/order';
+import type { CancelOrderRequest, CancelOrderResponse, OrderMessage, TrackOrderResponse } from '@/types/order';
 
 const trackSchema = yup.object().shape({
     order_no: yup.string().required('Order number is required'),
@@ -72,6 +72,57 @@ export default function useTrack() {
         },
     });
 
+    // ---- Manual transfer receipt ----
+    const proofMutation = useMutationApiRequest<GlobalApiResponse<unknown>, FormData>({
+        key: 'submit-payment-proof',
+    });
+
+    const submitProof = async (file: File, note: string) => {
+        if (!order) return false;
+        const body = new FormData();
+        body.append('order_no', order.order_no);
+        body.append('email', order.customer_email);
+        if (note.trim()) body.append('note', note.trim());
+        body.append('file', file);
+        try {
+            await proofMutation.mutateAsync(body);
+            return true;
+        } catch {
+            return false;
+        }
+    };
+
+    // ---- Chat ----
+    const buyer = order ? { order_no: order.order_no, email: order.customer_email } : undefined;
+    const messagesQuery = useQueryApiRequest<GlobalApiResponse<OrderMessage[]>>({
+        key: 'order-messages',
+        queries: buyer,
+        // Polled: replies show up without reloading the page
+        options: { enabled: !!buyer, refetchInterval: 10_000, retry: false },
+        config: { errorNotification: false },
+    });
+
+    const sendMutation = useMutationApiRequest<GlobalApiResponse<OrderMessage[]>, FormData>({
+        key: 'send-order-message',
+        config: { showLoading: false, successNotification: false, errorNotification: true },
+    });
+
+    const sendMessage = async (text: string, file?: File) => {
+        if (!buyer) return false;
+        const body = new FormData();
+        body.append('order_no', buyer.order_no);
+        body.append('email', buyer.email);
+        if (text) body.append('body', text);
+        if (file) body.append('file', file);
+        try {
+            await sendMutation.mutateAsync(body);
+            await messagesQuery.refetch();
+            return true;
+        } catch {
+            return false;
+        }
+    };
+
     const cancelOrder = () => {
         if (order) cancelMutation.mutate({ order_no: order.order_no, email: order.customer_email });
     };
@@ -87,5 +138,11 @@ export default function useTrack() {
         setCancelOpen,
         cancelOrder,
         cancelling: cancelMutation.isPending,
+        submitProof,
+        submittingProof: proofMutation.isPending,
+        messages: messagesQuery.data?.data ?? [],
+        messagesLoading: messagesQuery.isLoading,
+        sendMessage,
+        sendingMessage: sendMutation.isPending,
     };
 }
