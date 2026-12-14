@@ -4,12 +4,19 @@ import { useForm } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { toast } from 'sonner';
 import useMutationApiRequest from '@/hooks/react-query/useMutationApiRequest';
+import useQueryApiRequest from '@/hooks/react-query/useQueryApiRequest';
 import { useIndonesiaRegions, type RegionOption } from '@/hooks/useIndonesiaRegions';
 import { cartTotals, useCartStore } from '@/stores/cart.store';
 import { useCurrencyStore } from '@/stores/currency.store';
 import type { Currency } from '@/lib/utils';
 import type { GlobalApiResponse } from '@/types/api/responses';
-import type { CheckoutRequest, CheckoutResponse, CourierRate, RatesRequest } from '@/types/order';
+import type {
+    CheckoutRequest,
+    CheckoutResponse,
+    CourierRate,
+    RatesRequest,
+    StoreConfigResponse,
+} from '@/types/order';
 import { checkoutSchema, CheckoutFormData, courierKey, type Destination } from '../checkout.config';
 
 type RegionLevel = 'province' | 'city' | 'district' | 'village';
@@ -133,6 +140,13 @@ export default function useCheckout() {
 
     const selectedRate = rates.find((r) => courierKey(r) === form.watch('courier_key'));
 
+    const storeConfig = useQueryApiRequest<GlobalApiResponse<StoreConfigResponse>>({
+        key: 'store-config',
+        options: { staleTime: 5 * 60_000 },
+        config: { errorNotification: false },
+    });
+    const manualPayment = storeConfig.data?.data.payment_mode === 'manual';
+
     // ---- Checkout + payment gateway ----
     const checkoutMutation = useMutationApiRequest<GlobalApiResponse<CheckoutResponse>, CheckoutRequest>({
         key: 'checkout',
@@ -154,9 +168,15 @@ export default function useCheckout() {
             },
             {
                 onSuccess: (res) => {
-                    const { order_no, payment_url } = res.data;
+                    const { order_no, payment_url, payment_mode } = res.data;
                     // The order exists now; the cart is no longer needed
                     clear();
+                    if (payment_mode === 'manual') {
+                        // Transfer details and the receipt upload live on the order page
+                        toast.success('Order placed. Transfer the amount shown and upload your receipt.');
+                        router.push(`/track?${new URLSearchParams({ order_no, email: rest.customer_email })}`);
+                        return;
+                    }
                     if (payment_url) {
                         // The gateway hosts the payment page and sends the buyer back to /orders/success
                         window.location.assign(payment_url);
@@ -189,5 +209,6 @@ export default function useCheckout() {
         selectedRate,
         onSubmit: form.handleSubmit(onSubmit),
         submitting: checkoutMutation.isPending,
+        manualPayment,
     };
 }

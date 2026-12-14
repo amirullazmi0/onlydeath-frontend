@@ -106,10 +106,63 @@ export interface CancelOrderResponse {
     }[];
 }
 
+export type Mode = 'manual' | 'production';
+
 export interface CheckoutResponse {
     order_no: string;
-    /** Hosted payment page (Mayar or Midtrans) */
-    payment_url: string;
+    /** Hosted payment page (Mayar or Midtrans); null for manual transfers */
+    payment_url: string | null;
+    payment_mode: Mode;
+}
+
+export interface TransferAccount {
+    provider: string;
+    number: string;
+    holder: string;
+    currency: Currency;
+}
+
+export interface StoreContact {
+    /** Digits with country code, ready for wa.me */
+    whatsapp: string | null;
+    email: string | null;
+}
+
+export interface StoreConfigResponse {
+    payment_mode: Mode;
+    shipping_mode: Mode;
+    manual_payment: { accounts: TransferAccount[]; window_hours: number };
+    contact: StoreContact;
+}
+
+/** Saved in admin settings; empty fields fall back to the backend env */
+export interface StoreSettings {
+    whatsapp: string | null;
+    contact_email: string | null;
+    notify_email: string | null;
+    transfer_accounts: TransferAccount[];
+}
+
+export type ManualPaymentStatus = 'awaiting_transfer' | 'proof_submitted' | 'proof_declined' | 'approved';
+
+export interface ManualPayment {
+    status: ManualPaymentStatus | null;
+    /** Accounts and amounts offered at checkout; empty once the order is no longer awaiting payment */
+    accounts: (TransferAccount & { amount: number })[];
+    due_at: string | null;
+    proof_url: string | null;
+    proof_note: string | null;
+    proof_submitted_at: string | null;
+    review_note: string | null;
+}
+
+export interface OrderMessage {
+    id: string;
+    sender: 'BUYER' | 'ADMIN';
+    body: string;
+    attachment_url: string | null;
+    read_at: string | null;
+    created_at: string;
 }
 
 export interface TrackingHistory {
@@ -174,6 +227,9 @@ export interface TrackOrderResponse {
     }[];
     logs: { status: OrderStatus; note: string | null; created_at: string }[];
     payment: { payment_url: string } | null;
+    payment_mode: Mode;
+    manual_payment: ManualPayment | null;
+    contact: StoreContact;
     tracking: {
         status: string;
         waybill_id: string;
@@ -232,10 +288,20 @@ export interface Order {
     createdAt: string;
     items: OrderItem[];
     payment: {
+        gateway?: string;
         paymentType: string | null;
         transactionStatus?: string | null;
+        transactionId?: string | null;
         paidAt?: string | null;
+        proofUrl?: string | null;
+        proofNote?: string | null;
+        proofSubmittedAt?: string | null;
+        reviewNote?: string | null;
+        instructions?: { accounts: (TransferAccount & { amount: number })[] } | null;
     } | null;
+    paymentDueAt?: string | null;
+    /** List only: buyer messages the admins have not read */
+    _count?: { messages: number };
     logs?: { id: string; status: OrderStatus; note: string | null; actor: string | null; createdAt: string }[];
 }
 

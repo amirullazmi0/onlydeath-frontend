@@ -32,6 +32,8 @@ export interface FinanceSummary {
     pending_payment_count: number;
     by_method: { payment_type: string; total: number; count: number }[];
     /** "Mayar" or "Midtrans", whichever PAYMENT_GATEWAY selects */
-    gateway_name: string;
-    gateway_dashboard_url: string;
+    payment_mode: 'manual' | 'production';
+    /** null while payments are manual transfers */
+    gateway_name: string | null;
+    gateway_dashboard_url: string | null;
 }
